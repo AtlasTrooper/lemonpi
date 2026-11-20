@@ -1,34 +1,20 @@
 services:
-  # Nginx Rev Prox
-  nginx-proxy-manager:
-    image: 'jc21/nginx-proxy-manager:latest'
-    container_name: nginx-proxy-manager
-    restart: unless-stopped
-    ports:
-      - '80:80'      # Public HTTP Port
-      - '81:81'      # Admin Web UI
-      - '443:443'    # Public HTTPS Port
-    volumes:
-      - ./npm/data:/data
-      - ./npm/letsencrypt:/etc/letsencrypt
-
-  # Navidrome Music Server
   navidrome:
     image: deluan/navidrome:latest
     container_name: navidrome
     restart: unless-stopped
+    user: "1000:1000"
     ports:
       - '4533:4533'
     environment:
       ND_SCANSCHEDULE: 1h
       ND_LOGLEVEL: info
       ND_SESSIONTIMEOUT: 24h
-      ND_BASEURL: "https://lemonpi.tail5dbd70.ts.net:4533"
+      ND_BASEURL: "https://lemonpi.tail5dbd70.ts.net:4534"
     volumes:
       - ./navidrome/data:/data
       - /mnt/storage/music:/music:ro
 
-  # Filestash File Manager
   filestash:
     image: machines/filestash:latest
     container_name: filestash
@@ -42,8 +28,9 @@ services:
     volumes:
       - ./filestash/data:/app/data
       - /mnt/storage:/mnt/storage
-  # lemonChello Spotify Scraper
+
   lemonchello:
+    build: ./lemonChello
     image: lemonchello:latest
     container_name: lemonchello
     restart: unless-stopped
@@ -51,7 +38,7 @@ services:
       - '5000:5000'
     volumes:
       - /mnt/storage/music:/music
-      - ./lemonChello:/app              # <-- This bind-mounts your local source folder directly into /app!
+      - ./lemonChello:/app
       - ./lemonChello/.cache:/app/.cache
     environment:
       - PYTHONUNBUFFERED=1
@@ -59,3 +46,49 @@ services:
       - SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID}
       - SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET}
       - SPOTIFY_REDIRECT_URI=http://127.0.0.1:8888/callback
+
+  immich-server:
+    container_name: immich_server
+    image: ghcr.io/immich-app/immich-server:release
+    restart: unless-stopped
+    volumes:
+      - /mnt/storage/photos:/data
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - DB_HOSTNAME=immich-postgres
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgrespassword
+      - DB_DATABASE_NAME=immich
+      - REDIS_HOSTNAME=immich-redis
+    ports:
+      - "2283:2283"
+    depends_on:
+      - immich-postgres
+      - immich-redis
+
+  immich-machine-learning:
+    container_name: immich_machine_learning
+    image: ghcr.io/immich-app/immich-machine-learning:release
+    restart: unless-stopped
+    volumes:
+      - model-cache:/cache
+
+  immich-postgres:
+    container_name: immich_postgres
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.3.0-pgvectors0.2.0
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgrespassword
+      - POSTGRES_DB=immich
+      - POSTGRES_INITDB_ARGS=--data-checksums
+    volumes:
+      - /home/atlas/immich-pgdata:/var/lib/postgresql/data
+
+  immich-redis:
+    container_name: immich_redis
+    image: docker.io/valkey/valkey:8-bookworm
+    restart: unless-stopped
+
+volumes:
+  model-cache:
