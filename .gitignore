@@ -27,3 +27,7 @@ __pycache__/
 /npm/
 /filestash-data/
 /navidrome-data/
+
+# Extras
+docker-compose.yml.pi-backup
+/server
