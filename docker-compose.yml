@@ -115,5 +115,30 @@ services:
     depends_on:
       - docker-socket-proxy
 
+  code-server:
+    build: ./code-server-osdev
+    container_name: code-server
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Jerusalem
+      - PASSWORD=${CODE_SERVER_PASSWORD}
+      - DEFAULT_WORKSPACE=/config/workspace
+    ports:
+      - "127.0.0.1:8446:8443"
+    devices:
+      - /dev/kvm:/dev/kvm
+    group_add:
+      - "${KVM_GID}"
+    volumes:
+      - /home/atlas/code-server-config:/config
+      - /home/atlas/server:/config/workspace/server
+      - /home/atlas/projects:/config/workspace/projects
+      # Secrets appear empty and read-only inside Code-Server
+      - /dev/null:/config/workspace/server/.env:ro
+      - /dev/null:/config/workspace/server/lemonpi.tail5dbd70.ts.net.key:ro
+      - /dev/null:/config/workspace/server/lemonChello/.cache:ro
+
 volumes:
   model-cache:
