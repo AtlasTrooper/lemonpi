@@ -90,5 +90,30 @@ services:
     image: docker.io/valkey/valkey:8-bookworm
     restart: unless-stopped
 
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy
+    container_name: docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - POST=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - HOMEPAGE_ALLOWED_HOSTS=100.125.102.65:3000,lemonpi.tail5dbd70.ts.net:3000,lemonpi.tail5dbd70.ts.net:3001,localhost:3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - /home/atlas/homepage-config:/app/config
+    depends_on:
+      - docker-socket-proxy
+
 volumes:
   model-cache:
