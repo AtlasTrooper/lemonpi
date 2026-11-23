@@ -31,3 +31,6 @@ __pycache__/
 # Extras
 docker-compose.yml.pi-backup
 /server
+/lemonChello/.cache
+/lemonChello/.cache
+/lemonChello/.cache
