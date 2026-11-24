@@ -140,5 +140,37 @@ services:
       - /dev/null:/config/workspace/server/lemonpi.tail5dbd70.ts.net.key:ro
       - /dev/null:/config/workspace/server/lemonChello/.cache:ro
 
+  vaultwarden:
+    image: vaultwarden/server:latest
+    container_name: vaultwarden
+    restart: unless-stopped
+    environment:
+      - DOMAIN=https://lemonpi.tail5dbd70.ts.net:8445
+      - SIGNUPS_ALLOWED=false
+      - INVITATIONS_ALLOWED=false
+    ports:
+      - "127.0.0.1:8087:80"
+    volumes:
+      - /home/atlas/vaultwarden-data:/data
+
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Jerusalem
+    ports:
+      - "127.0.0.1:8096:8096"
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID}"
+    volumes:
+      - /home/atlas/jellyfin-config:/config
+      - /mnt/storage/movies:/data/movies
+      - /mnt/storage/tvshows:/data/tvshows
+
 volumes:
   model-cache:
