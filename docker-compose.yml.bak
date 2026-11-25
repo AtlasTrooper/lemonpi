@@ -1,0 +1,232 @@
+services:
+  navidrome:
+    image: deluan/navidrome:latest
+    container_name: navidrome
+    restart: unless-stopped
+    user: "1000:1000"
+    ports:
+      - '4533:4533'
+    environment:
+      ND_SCANSCHEDULE: 1h
+      ND_LOGLEVEL: info
+      ND_SESSIONTIMEOUT: 24h
+      ND_BASEURL: "https://lemonpi.tail5dbd70.ts.net:4534"
+    volumes:
+      - ./navidrome/data:/data
+      - /mnt/storage/music:/music:ro
+
+  filestash:
+    image: machines/filestash:latest
+    container_name: filestash
+    restart: unless-stopped
+    ports:
+      - '8334:8334'
+    environment:
+      - APPLICATION_URL=lemonpi.tail5dbd70.ts.net:8443
+      - X_FORWARDED_PROTO=https
+      - PROXY=true
+    volumes:
+      - ./filestash/data:/app/data
+      - /mnt/storage:/mnt/storage
+
+  lemonchello:
+    build: ./lemonChello
+    image: lemonchello:latest
+    container_name: lemonchello
+    restart: unless-stopped
+    ports:
+      - '5000:5000'
+    volumes:
+      - /mnt/storage/music:/music
+      - ./lemonChello:/app
+      - ./lemonChello/.cache:/app/.cache
+    environment:
+      - PYTHONUNBUFFERED=1
+      - MUSIC_DIR=/music
+      - SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID}
+      - SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET}
+      - SPOTIFY_REDIRECT_URI=http://127.0.0.1:8888/callback
+
+  immich-server:
+    container_name: immich_server
+    image: ghcr.io/immich-app/immich-server:release
+    restart: unless-stopped
+    volumes:
+      - /mnt/storage/photos:/data
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - DB_HOSTNAME=immich-postgres
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=${IMMICH_DB_PASSWORD}
+      - DB_DATABASE_NAME=immich
+      - REDIS_HOSTNAME=immich-redis
+    ports:
+      - "2283:2283"
+    depends_on:
+      - immich-postgres
+      - immich-redis
+
+  immich-machine-learning:
+    container_name: immich_machine_learning
+    image: ghcr.io/immich-app/immich-machine-learning:release
+    restart: unless-stopped
+    volumes:
+      - model-cache:/cache
+
+  immich-postgres:
+    container_name: immich_postgres
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.3.0-pgvectors0.2.0
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${IMMICH_DB_PASSWORD}
+      - POSTGRES_DB=immich
+      - POSTGRES_INITDB_ARGS=--data-checksums
+    volumes:
+      - /home/atlas/immich-pgdata:/var/lib/postgresql/data
+
+  immich-redis:
+    container_name: immich_redis
+    image: docker.io/valkey/valkey:8-bookworm
+    restart: unless-stopped
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy
+    container_name: docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      - CONTAINERS=1
+      - POST=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:latest
+    container_name: homepage
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - HOMEPAGE_ALLOWED_HOSTS=100.125.102.65:3000,lemonpi.tail5dbd70.ts.net:3000,lemonpi.tail5dbd70.ts.net:3001,localhost:3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - /home/atlas/homepage-config:/app/config
+    depends_on:
+      - docker-socket-proxy
+
+  code-server:
+    build: ./code-server-osdev
+    container_name: code-server
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Jerusalem
+      - PASSWORD=${CODE_SERVER_PASSWORD}
+      - DEFAULT_WORKSPACE=/config/workspace
+    ports:
+      - "127.0.0.1:8446:8443"
+    devices:
+      - /dev/kvm:/dev/kvm
+    group_add:
+      - "${KVM_GID}"
+    volumes:
+      - /home/atlas/code-server-config:/config
+      - /home/atlas/server:/config/workspace/server
+      - /home/atlas/projects:/config/workspace/projects
+      # Secrets appear empty and read-only inside Code-Server
+      - /dev/null:/config/workspace/server/.env:ro
+      - /dev/null:/config/workspace/server/lemonpi.tail5dbd70.ts.net.key:ro
+      - /dev/null:/config/workspace/server/lemonChello/.cache:ro
+
+  vaultwarden:
+    image: vaultwarden/server:latest
+    container_name: vaultwarden
+    restart: unless-stopped
+    environment:
+      - DOMAIN=https://lemonpi.tail5dbd70.ts.net:8445
+      - SIGNUPS_ALLOWED=false
+      - INVITATIONS_ALLOWED=false
+    ports:
+      - "127.0.0.1:8087:80"
+    volumes:
+      - /home/atlas/vaultwarden-data:/data
+
+  jellyfin:
+    image: lscr.io/linuxserver/jellyfin:latest
+    container_name: jellyfin
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Jerusalem
+    ports:
+      - "127.0.0.1:8096:8096"
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${RENDER_GID}"
+    volumes:
+      - /home/atlas/jellyfin-config:/config
+      - /mnt/storage/movies:/data/movies
+      - /mnt/storage/tvshows:/data/tvshows
+
+  nextcloud-db:
+    image: mariadb:11.4
+    container_name: nextcloud_db
+    restart: unless-stopped
+    command: --transaction-isolation=READ-COMMITTED --binlog-format=ROW
+    environment:
+      - MYSQL_ROOT_PASSWORD=${NEXTCLOUD_DB_ROOT_PASSWORD}
+      - MYSQL_PASSWORD=${NEXTCLOUD_DB_PASSWORD}
+      - MYSQL_DATABASE=nextcloud
+      - MYSQL_USER=nextcloud
+    volumes:
+      - /home/atlas/nextcloud-db:/var/lib/mysql
+
+  nextcloud-redis:
+    image: redis:7-alpine
+    container_name: nextcloud_redis
+    restart: unless-stopped
+
+  nextcloud:
+    image: nextcloud:latest
+    container_name: nextcloud
+    restart: unless-stopped
+    depends_on:
+      - nextcloud-db
+      - nextcloud-redis
+    ports:
+      - "127.0.0.1:8080:80"
+    environment:
+      - MYSQL_HOST=nextcloud-db
+      - MYSQL_DATABASE=nextcloud
+      - MYSQL_USER=nextcloud
+      - MYSQL_PASSWORD=${NEXTCLOUD_DB_PASSWORD}
+      - REDIS_HOST=nextcloud-redis
+      - NEXTCLOUD_ADMIN_USER=atlas
+      - NEXTCLOUD_ADMIN_PASSWORD=${NEXTCLOUD_ADMIN_PASSWORD}
+      - NEXTCLOUD_TRUSTED_DOMAINS=lemonpi.tail5dbd70.ts.net lemonpi.tail5dbd70.ts.net:8447 localhost
+      - OVERWRITEPROTOCOL=https
+      - OVERWRITEHOST=lemonpi.tail5dbd70.ts.net:8447
+      - TRUSTED_PROXIES=172.16.0.0/12
+      - PHP_MEMORY_LIMIT=1G
+      - PHP_UPLOAD_LIMIT=16G
+    volumes:
+      - /home/atlas/nextcloud-html:/var/www/html
+      - /mnt/storage/nextcloud_data:/var/www/html/data
+
+  nextcloud-cron:
+    image: nextcloud:latest
+    container_name: nextcloud_cron
+    restart: unless-stopped
+    entrypoint: /cron.sh
+    depends_on:
+      - nextcloud
+    volumes:
+      - /home/atlas/nextcloud-html:/var/www/html
+      - /mnt/storage/nextcloud_data:/var/www/html/data
+
+volumes:
+  model-cache:

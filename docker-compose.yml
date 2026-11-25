@@ -112,6 +112,7 @@ services:
       - "3000:3000"
     volumes:
       - /home/atlas/homepage-config:/app/config
+      - /mnt/storage/homepage-assets:/app/public/images:ro
     depends_on:
       - docker-socket-proxy
 
