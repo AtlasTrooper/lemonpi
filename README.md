@@ -8,7 +8,7 @@ I've always wanted a centralized home server setup that I completely own, config
 
 It began life on a Raspberry Pi 3, running a modular Docker Compose stack that let me back up my files, freely listen to music without ads, and casually tinker when I feel like it, all with the added perk of being styled to my liking.
 
-Since then the project has grown quite a bit: the Pi got retired in favor of my old laptop (way more CPU, RAM and storage to play with), and the stack picked up a whole bunch of new services. Everything shares the same lemon-green theme, because of course it does.
+Since then the project has grown quite a bit: the Pi got retired in favor of my old laptop (way more CPU, RAM and storage to play with), and the stack picked up a whole bunch of new services. I've themed a lot of it in the same lemon-green style, because of course I did, though a few services still wear their stock look.
 
 Here is a tour :)
 
@@ -36,9 +36,9 @@ I started by throwing rpi os lite on it (no reason to have the full os gui, we n
 I continued by setting up the tailscale vpn/tunnel service as well as docker for my would be containers. I then set up filestash as a remote web frontend for the cloud storage aspect of the server, navidrome for the music hosting, and a scraper script to yoink all the songs I would want off the internet which I then gave a frontend for by bullying an llm.
 
 <p align="center">
-  <img src="docs/screenshots/chello.png" alt="LemonChello Core" width="380">
+  <img src="docs/screenshots/lemonchello-ui.png" alt="LemonChello Music Importer" width="650">
   <br>
-  <em>The backend application structuring ingestion pipelines and API routing.</em>
+  <em>The LemonChello web UI: search the catalog or paste a Spotify link and it tags the track, grabs lyrics and updates Navidrome.</em>
 </p>
 
 <p align="center">
@@ -110,7 +110,7 @@ More on each below.
 ## The Services
 
 ### Dashboard
-The landing page for the whole server. It shows live CPU, RAM and disk usage at a glance, has a search bar, and groups every service into neat categories (media, cloud, dev) with status dots so I can instantly see if something is down. Themed to match everything else, of course.
+The landing page for the whole server. It shows live CPU, RAM and disk usage at a glance, has a search bar, and groups every service into neat categories (media, cloud, dev) with status dots so I can instantly see if something is down. Styled to match the lemon theme, of course.
 
 (See the screenshot at the top of this README.)
 
@@ -198,4 +198,4 @@ services:
 
 All images referenced in this README live in `docs/screenshots/`:
 
-`earlySetup.jpeg`, `chello.png`, `navi.jpg`, `stash.png`, `neGUI.png`, `me.jpeg`, `dashboard.png`, `immich.png`, `nextcloud-dashboard.png`, `nextcloud-files.png`, `codeserver.png`, `fastfetch-lemondell.png`
+`earlySetup.jpeg`, `lemonchello-ui.png`, `navi.jpg`, `stash.png`, `neGUI.png`, `me.jpeg`, `dashboard.png`, `immich.png`, `nextcloud-dashboard.png`, `nextcloud-files.png`, `codeserver.png`, `fastfetch-lemondell.png`
