@@ -139,7 +139,7 @@ Nextcloud is the all-in-one cloud: files, calendar, notes and a dashboard with u
 </p>
 
 ### Code Server (dev environment)
-VS Code running in the browser, so I can work on the server's own config and projects (like LemonChello) from any device, without needing to SSH in and fight with vim. Everything from the `docker-compose.yml` to the Python backend is editable from here.
+VS Code running in the browser, so I can work on the server's own config and projects (like LemonChello) from any device, without needing to SSH in. Everything from the `docker-compose.yml` to the Python backend for lemonChello is editable from here.
 
 <p align="center">
   <img src="docs/screenshots/codeserver.png" alt="Code Server editing LemonChello" width="650">
