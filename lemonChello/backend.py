@@ -93,6 +93,46 @@ def trigger_navidrome_scan():
     except Exception as e:
         print(f"[-] Failed to trigger Navidrome scan: {e}")
 
+def extract_spotify_id(url):
+    """Pull the bare ID out of a web URL (incl. /intl-xx/ and ?si= params) or a spotify: URI."""
+    return url.strip().split('?')[0].rstrip('/').split('/')[-1].split(':')[-1]
+
+def get_spotify_client():
+    """Build a Spotify client from the cached token. Never prompts (we're in a background thread)."""
+    auth_manager = SpotifyOAuth(
+        client_id=SPOTIFY_CLIENT_ID,
+        client_secret=SPOTIFY_CLIENT_SECRET,
+        redirect_uri=SPOTIFY_REDIRECT_URI,
+        scope="playlist-read-private playlist-read-collaborative",
+        cache_path="/app/.cache",
+        open_browser=False
+    )
+    token_info = auth_manager.get_cached_token()  # refreshes automatically if expired
+    if not token_info:
+        raise RuntimeError(
+            "Spotify isn't authorized yet (no cached token at /app/.cache). "
+            f"Open this link once, log in, and save the redirected URL's code: {auth_manager.get_authorize_url()}"
+        )
+    return spotipy.Spotify(auth_manager=auth_manager)
+
+def fetch_playlist_items(sp, playlist_id):
+    """
+    Fetch every item in a playlist, handling pagination.
+    Spotify renamed GET /playlists/{id}/tracks -> /playlists/{id}/items (and the
+    'track' field -> 'item'), so we call /items directly and fall back to /tracks.
+    """
+    try:
+        page = sp._get(f"playlists/{playlist_id}/items", limit=100, additional_types="track")
+    except Exception as e:
+        print(f"[-] /items endpoint failed ({e}), falling back to /tracks")
+        page = sp._get(f"playlists/{playlist_id}/tracks", limit=100)
+
+    items = list(page.get('items', []))
+    while page.get('next'):
+        page = sp.next(page)
+        items.extend(page.get('items', []))
+    return items
+
 def run_download_job(url, fallback_cover=None, fallback_album=None):
     global download_status
     try:
@@ -102,53 +142,73 @@ def run_download_job(url, fallback_cover=None, fallback_album=None):
             "current_track": "Processing request...",
             "error_details": None
         }
-        
+
         tracks = []
         playlist_name = "Singles"
 
         # Handle Spotify URLs/URIs vs. Search Query text / plain strings
         if 'open.spotify.com' in url or url.startswith('spotify:'):
-            auth_manager = SpotifyOAuth(
-                client_id=SPOTIFY_CLIENT_ID,
-                client_secret=SPOTIFY_CLIENT_SECRET,
-                redirect_uri=SPOTIFY_REDIRECT_URI,
-                scope="playlist-read-private playlist-read-collaborative",
-                cache_path="/app/.cache",
-                open_browser=False
-            )
-            sp = spotipy.Spotify(auth_manager=auth_manager)
-            
-            if 'track' in url:
-                track_id = url.split('/')[-1].split(':')[-1].split('?')[0]
-                t = sp.track(track_id)
-                name = t['name']
-                artists = ", ".join([artist['name'] for artist in t['artists']])
-                album = t['album']['name'] if t.get('album') else "Singles"
-                duration_ms = t.get('duration_ms', 0)
-                images = t['album']['images'] if t.get('album') else []
-                tracks.append({'name': name, 'artist': artists, 'album': album, 'duration_ms': duration_ms, 'images': images})
-            elif 'playlist' in url:
-                playlist_id = url.split('/')[-1].split(':')[-1].split('?')[0]
-                playlist_info = sp.playlist(playlist_id, fields="name")
-                playlist_name = "".join([c if c.isalnum() or c in (' ', '-', '_') else '_' for c in playlist_info['name']])
-                
-                results = sp.playlist_tracks(playlist_id)
-                def process_items(items):
-                    for item in items:
-                        if item:
-                            track = item.get('item') or item.get('track')
-                            if track and track.get('name') and track.get('artists'):
-                                name = track['name']
-                                artists = ", ".join([artist['name'] for artist in track['artists']])
-                                album = track['album']['name'] if track.get('album') else "Unknown Album"
-                                duration_ms = track.get('duration_ms', 0)
-                                images = track['album']['images'] if track.get('album') else []
-                                tracks.append({'name': name, 'artist': artists, 'album': album, 'duration_ms': duration_ms, 'images': images})
+            sp = get_spotify_client()
 
-                process_items(results['items'])
-                while results['next']:
-                    results = sp.next(results)
-                    process_items(results['items'])
+            # Check playlist first so it can never be mistaken for a single track
+            if 'playlist' in url:
+                playlist_id = extract_spotify_id(url)
+                playlist_info = sp.playlist(playlist_id, fields="name")
+                playlist_name = "".join([c if c.isalnum() or c in (' ', '-', '_') else '_' for c in playlist_info['name']]).strip() or "Playlist"
+
+                for entry in fetch_playlist_items(sp, playlist_id):
+                    if not entry:
+                        continue
+                    track = entry.get('item') or entry.get('track')
+                    if not track or not track.get('name') or not track.get('artists'):
+                        continue  # removed/local/unavailable items
+                    if track.get('type') and track['type'] != 'track':
+                        continue  # skip podcast episodes
+                    album_obj = track.get('album') or {}
+                    tracks.append({
+                        'name': track['name'],
+                        'artist': ", ".join([a['name'] for a in track['artists']]),
+                        'album': album_obj.get('name') or "Unknown Album",
+                        'duration_ms': track.get('duration_ms') or 0,
+                        'images': album_obj.get('images') or []
+                    })
+
+                if not tracks:
+                    raise ValueError("No downloadable tracks found in that playlist (is it empty, private, or not yours?).")
+            elif 'album' in url:
+                # Albums, EPs and singles are all "album" links on Spotify
+                album_obj = sp.album(extract_spotify_id(url))
+                album_name = album_obj.get('name') or "Unknown Album"
+                album_images = album_obj.get('images') or []
+                playlist_name = "Albums"
+
+                page = album_obj['tracks']
+                while page:
+                    for t in page.get('items', []):
+                        if not t or not t.get('name') or not t.get('artists'):
+                            continue
+                        tracks.append({
+                            'name': t['name'],
+                            'artist': ", ".join([a['name'] for a in t['artists']]),
+                            'album': album_name,
+                            'duration_ms': t.get('duration_ms') or 0,
+                            'images': album_images
+                        })
+                    page = sp.next(page) if page.get('next') else None
+
+                if not tracks:
+                    raise ValueError("No tracks found in that album/EP.")
+            elif 'track' in url:
+                track_id = extract_spotify_id(url)
+                t = sp.track(track_id)
+                album_obj = t.get('album') or {}
+                tracks.append({
+                    'name': t['name'],
+                    'artist': ", ".join([a['name'] for a in t['artists']]),
+                    'album': album_obj.get('name') or "Singles",
+                    'duration_ms': t.get('duration_ms') or 0,
+                    'images': album_obj.get('images') or []
+                })
             else:
                 raise ValueError("Unsupported Spotify link. Please provide a track or playlist URL.")
         else:
@@ -173,29 +233,29 @@ def run_download_job(url, fallback_cover=None, fallback_album=None):
         total_tracks = len(tracks)
         output_dir = os.path.join(BASE_OUTPUT_DIR, playlist_name)
         os.makedirs(output_dir, exist_ok=True)
-        
+
         for i, track in enumerate(tracks, 1):
             artist = track['artist']
             name = track['name']
             album = track['album']
             q_str = f"{artist} - {name}"
-            
+
             download_status = {
                 "status": f"Downloading ({i}/{total_tracks})",
                 "progress": int((i / total_tracks) * 100),
                 "current_track": q_str,
                 "error_details": None
             }
-            
+
             safe_artist = "".join(c for c in artist if c.isalnum() or c in (' ', '-', '_')).strip()
             safe_album = "".join(c for c in album if c.isalnum() or c in (' ', '-', '_')).strip()
             track_dir = os.path.join(output_dir, safe_artist or "Unknown_Artist", safe_album or "Singles")
             os.makedirs(track_dir, exist_ok=True)
 
             cover_path = os.path.join(track_dir, "cover.jpg")
-            if track['images']:
+            if track['images'] and not os.path.exists(cover_path):
                 try:
-                    img_data = requests.get(track['images'][0]['url']).content
+                    img_data = requests.get(track['images'][0]['url'], timeout=10).content
                     with open(cover_path, 'wb') as handler:
                         handler.write(img_data)
                 except Exception:
@@ -203,21 +263,22 @@ def run_download_job(url, fallback_cover=None, fallback_album=None):
 
             spotify_duration_sec = track['duration_ms'] / 1000
             search_query = f"ytsearch5:{q_str} official audio"
-            
+
             ydl_search_opts = {'format': 'bestaudio/best', 'quiet': True, 'logger': MyLogger()}
             best_entry = None
-            
+
             try:
                 with yt_dlp.YoutubeDL(ydl_search_opts) as ydl:
                     search_results = ydl.extract_info(search_query, download=False)
-                    if 'entries' in search_results and search_results['entries']:
-                        for entry in search_results['entries']:
-                            duration = entry.get('duration', 0)
+                    entries = [e for e in (search_results.get('entries') or []) if e]
+                    if entries:
+                        for entry in entries:
+                            duration = entry.get('duration') or 0  # can be None for live streams
                             if spotify_duration_sec > 0 and abs(duration - spotify_duration_sec) <= 5:
                                 best_entry = entry
                                 break
                         if not best_entry:
-                            best_entry = search_results['entries'][0]
+                            best_entry = entries[0]
             except Exception as e:
                 print(f"Search failed for {q_str}: {e}")
                 continue
@@ -232,7 +293,7 @@ def run_download_job(url, fallback_cover=None, fallback_album=None):
                 'logger': MyLogger(),
                 'quiet': True,
             }
-            
+
             try:
                 with yt_dlp.YoutubeDL(ydl_download_opts) as ydl:
                     ydl.download([best_entry['webpage_url']])
@@ -244,25 +305,25 @@ def run_download_job(url, fallback_cover=None, fallback_album=None):
                 apply_metadata(mp3_path, track_info, cover_path, lyrics)
             except Exception as e:
                 print(f"Failed download {q_str}: {e}")
-                
+
         # 1. Update status
         download_status = {
-            "status": "Complete", 
-            "progress": 100, 
+            "status": "Complete",
+            "progress": 100,
             "current_track": "All tracks downloaded successfully!",
             "error_details": None
         }
-        
+
         # 2. Re-build the All_Songs.m3u master playlist automatically
         update_master_playlist()
-        
+
         # 3. Trigger Navidrome index scan
         trigger_navidrome_scan()
 
     except Exception as e:
         download_status = {
-            "status": "Error", 
-            "progress": 0, 
+            "status": "Error",
+            "progress": 0,
             "current_track": "",
             "error_details": str(e)
         }
@@ -279,10 +340,10 @@ def start_download():
     album = data.get('album')
     if not url:
         return jsonify({"error": "No playlist or song query provided"}), 400
-        
+
     if download_status["status"].startswith("Downloading") or download_status["status"].startswith("Authenticating"):
         return jsonify({"message": "Download task is already running in background!", "status": download_status}), 400
-        
+
     thread = threading.Thread(target=run_download_job, args=(url, cover_url, album))
     thread.start()
     return jsonify({"message": "Download task started!", "status": download_status})
@@ -298,7 +359,7 @@ def search_tracks():
     query = request.args.get('term', '')
     if not query:
         return jsonify({"results": []})
-    
+
     try:
         url = f"https://itunes.apple.com/search?term={requests.utils.quote(query)}&entity=song&limit=6"
         res = requests.get(url, timeout=5)
